@@ -35,7 +35,7 @@ def test_fetch_live_parses_payload(monkeypatch):
 
 def test_fetch_live_raises_without_token(monkeypatch):
     monkeypatch.setattr(fetcher_live, "_read_token", lambda: None)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(fetcher_live.NoToken):
         fetcher_live.fetch_live()
 
 
