@@ -1,6 +1,7 @@
-"""Popover content view: header, 5-hour + weekly blocks (colored bars with reset
-date/countdown), and a footer. `update_(snapshot)` rewrites everything. Refresh
-and Quit targets are wired by app.py after construction."""
+"""Popover content view: header, one WindowRow per usage window, and a footer.
+`render_(DisplayState)` rewrites everything from a precomputed display state
+(see display.py) — no severity/format logic lives here. Refresh and Quit
+targets are wired by app.py after construction."""
 from __future__ import annotations
 
 import objc
@@ -9,12 +10,13 @@ from AppKit import (
     NSMakeRect, NSBezelStyleRounded, NSTextAlignmentRight,
 )
 
-from .. import render
 from .bar_view import ProgressBar
 
 _W = 280.0
 _PAD = 14.0
 _H = 196.0
+_ROW_H = 46.0
+_ROW_YS = (105.0, 43.0)  # top of each window row
 
 
 def _label(x, y, w, size, color, bold=False):
@@ -34,6 +36,31 @@ def _color(rgb):
     return NSColor.colorWithRed_green_blue_alpha_(rgb[0], rgb[1], rgb[2], 1.0)
 
 
+class WindowRow(NSView):
+    """One usage window: name + percent on top, a bar, a reset line below.
+    Owns its four sub-views; `set_(row)` fills them from a display.WindowRow."""
+
+    @objc.python_method
+    def build(self, width):
+        self.name = _label(0, 33, width - 50, 12, NSColor.labelColor())
+        self.pct = _label(width - 50, 33, 50, 12, NSColor.labelColor(), bold=True)
+        self.pct.setAlignment_(NSTextAlignmentRight)
+        self.bar = ProgressBar.alloc().initWithFrame_(NSMakeRect(0, 21, width, 8))
+        self.reset = _label(0, 0, width, 11, NSColor.secondaryLabelColor())
+        for v in (self.name, self.pct, self.bar, self.reset):
+            self.addSubview_(v)
+        return self
+
+    @objc.python_method
+    def set_(self, row):
+        self.name.setStringValue_(row.name)
+        self.pct.setStringValue_(row.pct_text)
+        self.pct.setTextColor_(_color(row.color))
+        self.bar.setColor_(row.color)
+        self.bar.setFraction_(row.fraction)
+        self.reset.setStringValue_(row.reset)
+
+
 class PopoverView(NSView):
     @objc.python_method
     def build(self):
@@ -46,23 +73,12 @@ class PopoverView(NSView):
         self.badge = _label(_W - _PAD - 70, 168, 70, 11, NSColor.secondaryLabelColor())
         self.badge.setAlignment_(NSTextAlignmentRight)
 
-        # 5-hour window
-        self.h5_name = _label(ix, 140, iw - 50, 12, NSColor.labelColor())
-        self.h5_name.setStringValue_("5-hour window")
-        self.h5_pct = _label(_W - _PAD - 50, 140, 50, 12, NSColor.labelColor(), bold=True)
-        self.h5_pct.setAlignment_(NSTextAlignmentRight)
-        self.h5_bar = ProgressBar.alloc().initWithFrame_(NSMakeRect(ix, 128, iw, 8))
-        self.h5_reset = _label(ix, 107, iw, 11, NSColor.secondaryLabelColor())
+        # one row per usage window — add a window by appending a y to _ROW_YS.
+        self.rows = [
+            WindowRow.alloc().initWithFrame_(NSMakeRect(ix, y, iw, _ROW_H)).build(iw)
+            for y in _ROW_YS
+        ]
 
-        # weekly window
-        self.wk_name = _label(ix, 78, iw - 50, 12, NSColor.labelColor())
-        self.wk_name.setStringValue_("Weekly")
-        self.wk_pct = _label(_W - _PAD - 50, 78, 50, 12, NSColor.labelColor(), bold=True)
-        self.wk_pct.setAlignment_(NSTextAlignmentRight)
-        self.wk_bar = ProgressBar.alloc().initWithFrame_(NSMakeRect(ix, 66, iw, 8))
-        self.wk_reset = _label(ix, 45, iw, 11, NSColor.secondaryLabelColor())
-
-        # footer
         self.updated = _label(ix, 12, 120, 11, NSColor.tertiaryLabelColor())
         self.refresh = NSButton.alloc().initWithFrame_(NSMakeRect(_W - _PAD - 150, 8, 72, 24))
         self.refresh.setTitle_("Refresh")
@@ -71,48 +87,16 @@ class PopoverView(NSView):
         self.quit.setTitle_("Quit")
         self.quit.setBezelStyle_(NSBezelStyleRounded)
 
-        for v in (self.title, self.badge, self.h5_name, self.h5_pct, self.h5_bar,
-                  self.h5_reset, self.wk_name, self.wk_pct, self.wk_bar, self.wk_reset,
+        for v in (self.title, self.badge, *self.rows,
                   self.updated, self.refresh, self.quit):
             self.addSubview_(v)
         return self
 
     @objc.python_method
-    def set_status_(self, text, rgb):
-        self.badge.setStringValue_(text)
-        self.badge.setTextColor_(_color(rgb))
-
-    @objc.python_method
-    def set_updated_(self, text):
-        self.updated.setStringValue_(text)
-
-    @objc.python_method
-    def update_(self, snap):
-        """Fill the two window rows from a usage snapshot (colored by severity)."""
-        c5 = render.severity_color(snap.five_hour_pct)
-        self.h5_pct.setStringValue_(f"{snap.five_hour_pct:.0f}%")
-        self.h5_pct.setTextColor_(_color(c5))
-        self.h5_bar.setColor_(c5)
-        self.h5_bar.setFraction_(snap.five_hour_pct / 100.0)
-        self.h5_reset.setStringValue_(render.reset_label(snap.five_hour_resets_at))
-
-        cw = render.severity_color(snap.weekly_pct)
-        self.wk_pct.setStringValue_(f"{snap.weekly_pct:.0f}%")
-        self.wk_pct.setTextColor_(_color(cw))
-        self.wk_bar.setColor_(cw)
-        self.wk_bar.setFraction_(snap.weekly_pct / 100.0)
-        self.wk_reset.setStringValue_(render.reset_label(snap.weekly_resets_at))
-
-    @objc.python_method
-    def show_unavailable_(self):
-        """No data ever fetched: blank the rows."""
-        gray = (0.6, 0.6, 0.6)
-        for pct, bar, reset in (
-            (self.h5_pct, self.h5_bar, self.h5_reset),
-            (self.wk_pct, self.wk_bar, self.wk_reset),
-        ):
-            pct.setStringValue_("—")
-            pct.setTextColor_(NSColor.tertiaryLabelColor())
-            bar.setFraction_(0.0)
-            bar.setColor_(gray)
-            reset.setStringValue_("—")
+    def render_(self, state):
+        """Rewrite the whole popover from a display.DisplayState."""
+        for row_view, row in zip(self.rows, state.windows):
+            row_view.set_(row)
+        self.badge.setStringValue_(state.badge_text)
+        self.badge.setTextColor_(_color(state.badge_color))
+        self.updated.setStringValue_(state.updated)

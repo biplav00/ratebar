@@ -18,6 +18,10 @@ _KEYCHAIN_SERVICE = "Claude Code-credentials"
 _CREDS_FILE = Path.home() / ".claude" / ".credentials.json"
 
 
+class NoToken(Exception):
+    """No Claude Code OAuth token found (user not signed in)."""
+
+
 def _read_token() -> Optional[str]:
     # Prefer the macOS keychain entry Claude Code writes; fall back to a creds file.
     try:
@@ -65,7 +69,7 @@ def _parse_payload(payload: dict) -> UsageSnapshot:
 def fetch_live() -> UsageSnapshot:
     token = _read_token()
     if not token:
-        raise RuntimeError("no Claude Code OAuth token found")
+        raise NoToken("no Claude Code OAuth token found")
     headers = {
         "Authorization": f"Bearer {token}",
         "anthropic-beta": "oauth-2025-04-20",

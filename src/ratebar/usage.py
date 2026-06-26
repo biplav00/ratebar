@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from typing import Optional
-
-from .fetcher_live import fetch_live
-from .types import UsageSnapshot
+from .fetcher_live import fetch_live, NoToken
+from .types import UsageResult, Status
 
 
-def get() -> Optional[UsageSnapshot]:
-    """Fetch the official usage snapshot, or None if it can't be retrieved
-    (no token, offline, endpoint changed). Never raises."""
+def get() -> UsageResult:
+    """Fetch the official usage snapshot, tagged with why it failed
+    (no token vs offline/endpoint-changed). Never raises."""
     try:
-        return fetch_live()
+        return UsageResult(Status.OK, fetch_live())
+    except NoToken:
+        return UsageResult(Status.NO_TOKEN)
     except Exception:
-        return None
+        return UsageResult(Status.UNREACHABLE)

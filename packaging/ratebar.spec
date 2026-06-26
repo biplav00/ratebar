@@ -30,11 +30,11 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="ratebar",
+    name="Ratebar",            # CFBundleExecutable → proper-cased process name
     console=False,              # GUI / windowed
 )
 
-coll = COLLECT(exe, a.binaries, a.datas, name="ratebar")
+coll = COLLECT(exe, a.binaries, a.datas, name="Ratebar")
 
 app = BUNDLE(
     coll,
