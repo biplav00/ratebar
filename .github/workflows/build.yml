@@ -63,3 +63,26 @@ jobs:
         uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa5b2ef267fda  # v2.2.1
         with:
           files: Ratebar.dmg
+
+      # The public biplav00/releases keeps only the newest version of each app.
+      # Secret: RELEASES_TOKEN (fine-grained, contents: write on biplav00/releases only).
+      - name: Publish in the public releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: biplav00/releases
+          VERSION: ${{ github.ref_name }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::Secret RELEASES_TOKEN is missing"; exit 1; }
+          FILE=Ratebar-${VERSION#v}.dmg
+          cp Ratebar.dmg "$FILE"
+          title="Ratebar ${VERSION#v}"
+          if ! gh release view ratebar >/dev/null 2>&1; then
+            gh release create ratebar "$FILE" --latest=false --title "$title" --notes "Latest build of Ratebar."
+            exit 0
+          fi
+          # The new file goes up before the old one is removed, so there is always one to download.
+          gh release upload ratebar "$FILE" --clobber
+          gh release edit ratebar --title "$title"
+          gh release view ratebar --json assets -q '.assets[].name' | while read -r old; do
+            [ "$old" = "$FILE" ] || gh release delete-asset ratebar "$old" --yes
+          done
